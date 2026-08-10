@@ -1,4 +1,6 @@
-import { Alert, Box, Button, Stack, Tab, Tabs, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, IconButton, InputAdornment, Stack, Tab, Tabs, TextField, Typography } from "@mui/material";
+import Visibility from "@mui/icons-material/Visibility";
+import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { extractErrorMessage } from "../api/authApi";
@@ -30,6 +32,7 @@ export function AuthPage() {
 function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const loginMutation = useLoginMutation();
   const navigate = useNavigate();
 
@@ -45,7 +48,29 @@ function LoginForm() {
     <Box component="form" onSubmit={handleSubmit}>
       <Stack spacing={2}>
         <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required fullWidth />
-        <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required fullWidth />
+        <TextField
+          label="Password"
+          type={showPassword ? "text" : "password"}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+          fullWidth
+          slotProps={{
+            input: {
+              endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton
+                    aria-label="toggle password visibility"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    edge="end"
+                  >
+                    {showPassword ? <VisibilityOff /> : <Visibility />}
+                  </IconButton>
+                </InputAdornment>
+              ),
+            },
+          }}
+        />
         {loginMutation.isError && (
           <Alert severity="error">{extractErrorMessage(loginMutation.error, "Invalid email or password.")}</Alert>
         )}

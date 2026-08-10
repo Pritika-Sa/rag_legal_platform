@@ -103,6 +103,7 @@ def delete_document(doc_id):
     db.pages.delete_many({"doc_id": doc_id})
     db.entities.delete_many({"doc_id": doc_id})
     db.relationships.delete_many({"doc_id": doc_id})
+    db.translations.delete_many({"doc_id": doc_id})
     db.documents.delete_one({"id": doc_id})
 
     if doc and doc.get("path"):
@@ -262,6 +263,7 @@ def add_clauses_bulk(doc_id, clauses):
             "dimension_breakdown": c.get("dimension_breakdown") or [],
             "explanation": c.get("explanation"),
             "simplification": c.get("simplification"),
+            "original_text": c.get("original_text"),
         }
         for clause_id, c in zip(ids, clauses)
     ]
@@ -526,6 +528,39 @@ def get_pages_for_document(doc_id):
     documents analyzed before this collection existed)."""
     db = get_db()
     return list(db.pages.find({"doc_id": doc_id}).sort("page_number", 1))
+
+
+# ── Translations (Stage-1 language detection / Tamil->English preprocessing) ─
+
+def set_document_translation(doc_id, original_language, processed_language,
+                              was_translated, translation_status, original_text=None):
+    """Upserts the one translation record for a document. Separate collection
+    from `documents` (same rationale as `pages`) so a Tamil document's raw
+    original-language text never rides along on document-list/dashboard
+    queries against `documents`. Deliberately has no `processed_text` field:
+    the English text is already the authoritative content of `clauses`/
+    `pages`, so storing it again here would just be duplication.
+    `original_text` is only written when given (Tamil documents only) - an
+    English document has nothing extra worth preserving here."""
+    db = get_db()
+    update = {
+        "doc_id": doc_id,
+        "original_language": original_language,
+        "processed_language": processed_language,
+        "was_translated": was_translated,
+        "translation_status": translation_status,
+        "updated_at": _now(),
+    }
+    if original_text is not None:
+        update["original_text"] = original_text
+    db.translations.update_one({"doc_id": doc_id}, {"$set": update}, upsert=True)
+
+
+def get_document_translation(doc_id):
+    """Retrieves the translation record for a document, or None if it was
+    analyzed before this collection existed."""
+    db = get_db()
+    return db.translations.find_one({"doc_id": doc_id})
 
 
 # ── Entities (persisted knowledge-graph nodes) ──────────────────────────────

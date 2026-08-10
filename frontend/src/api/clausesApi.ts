@@ -16,6 +16,7 @@ export interface ClauseWithIntelligence {
   compliance_impact: number | null;
   confidence_score: number | null;
   impact_chart: Record<string, unknown> | null;
+  original_text: string | null;
 }
 
 export interface SimplifyResult {

@@ -187,3 +187,9 @@ git add debug/*.py
 
 # Translation cache
 cache/
+
+#paper
+paper/
+
+docs/
+

@@ -57,3 +57,12 @@ huggingface_hub>=0.20.0
 # skip IndicTrans2 entirely and survive process restarts. Deliberately not
 # MongoDB: this is a pure inference-result cache, not application data.
 diskcache>=5.6.0
+
+# services/pii_masking_service.py — Tamil person-name NER via AI4Bharat's
+# IndicNER (local HuggingFace token-classification pipeline, no API calls).
+# torch/transformers are already transitive deps of sentence-transformers /
+# langchain-huggingface elsewhere in this file; pinned directly here too
+# since pii_masking_service.py imports transformers itself. After
+# installing, the model weights (~500MB) download once on first Tamil
+# upload and are cached under ~/.cache/huggingface like IndicTrans2's.
+transformers>=4.30.0

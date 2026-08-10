@@ -97,27 +97,54 @@ export function ClauseCard({ docId, clause }: ClauseCardProps) {
       <Accordion expanded={textOpen} onChange={() => setTextOpen(!textOpen)} disableGutters>
         <AccordionSummary>{textOpen ? "▼" : "▶"}&nbsp;&nbsp;<S text="Original Clause Text" /></AccordionSummary>
         <AccordionDetails>
-          <Typography variant="subtitle2" sx={{ opacity: 0.7 }}>
-            📄 <S text="English Original" />
-          </Typography>
-          <Typography variant="body2" sx={{ mb: translationEnabled && clause.text_content ? 1.5 : 0 }}>
-            {clause.text_content || <S text="No text extracted for this clause." />}
-          </Typography>
-
-          {/* Gated on textOpen, not just translationEnabled: MUI keeps
-              AccordionDetails mounted (just zero-height) while collapsed,
-              so without this every clause on the page would translate its
-              full original text the instant Tamil mode turns on, whether
-              or not this section is actually expanded. */}
-          {translationEnabled && textOpen && clause.text_content && (
+          {clause.original_text ? (
+            // This document was uploaded in Tamil and machine-translated to
+            // English before clause processing — show the real original
+            // Tamil clause text (not a live re-translation of the English
+            // text back to Tamil, which the translationEnabled branch below
+            // does for English-origin documents).
             <>
-              <Box sx={{ borderTop: "1px dashed", borderColor: "divider", my: 1.5 }} />
               <Typography variant="subtitle2" sx={{ opacity: 0.7 }}>
-                🌐 <S text="Tamil Translation" />
+                🇮🇳 <S text="Tamil Original" />
+              </Typography>
+              <Typography variant="body2" sx={{ mb: 1.5 }}>
+                {clause.original_text}
+              </Typography>
+
+              <Box sx={{ borderTop: "1px dashed", borderColor: "divider", my: 1.5 }} />
+
+              <Typography variant="subtitle2" sx={{ opacity: 0.7 }}>
+                🇬🇧 <S text="English Translation" />
               </Typography>
               <Typography variant="body2">
-                <T text={clause.text_content} />
+                {clause.text_content || <S text="No text extracted for this clause." />}
               </Typography>
+            </>
+          ) : (
+            <>
+              <Typography variant="subtitle2" sx={{ opacity: 0.7 }}>
+                📄 <S text="English Original" />
+              </Typography>
+              <Typography variant="body2" sx={{ mb: translationEnabled && clause.text_content ? 1.5 : 0 }}>
+                {clause.text_content || <S text="No text extracted for this clause." />}
+              </Typography>
+
+              {/* Gated on textOpen, not just translationEnabled: MUI keeps
+                  AccordionDetails mounted (just zero-height) while collapsed,
+                  so without this every clause on the page would translate its
+                  full original text the instant Tamil mode turns on, whether
+                  or not this section is actually expanded. */}
+              {translationEnabled && textOpen && clause.text_content && (
+                <>
+                  <Box sx={{ borderTop: "1px dashed", borderColor: "divider", my: 1.5 }} />
+                  <Typography variant="subtitle2" sx={{ opacity: 0.7 }}>
+                    🌐 <S text="Tamil Translation" />
+                  </Typography>
+                  <Typography variant="body2">
+                    <T text={clause.text_content} />
+                  </Typography>
+                </>
+              )}
             </>
           )}
         </AccordionDetails>

@@ -104,6 +104,10 @@ async def process_document(body: ProcessRequest, current_user: dict = Depends(ge
         document_risk_score=result.get("document_risk_score", 0),
         authenticity_score=result.get("authenticity_score", 0),
         parsing_quality_warning=result.get("parsing_quality_warning"),
+        original_language=result.get("original_language"),
+        processed_language=result.get("processed_language"),
+        was_translated=result.get("was_translated"),
+        translation_status=result.get("translation_status"),
     )
 
 

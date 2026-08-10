@@ -200,6 +200,8 @@ export const STATIC_STRINGS_TA: Record<string, string> = {
   "Original Clause Text": "மூல விதிமுறை உரை",
   "English Original": "ஆங்கில மூலம்",
   "Tamil Translation": "தமிழ் மொழிபெயர்ப்பு",
+  "Tamil Original": "தமிழ் மூலம்",
+  "English Translation": "ஆங்கில மொழிபெயர்ப்பு",
   "Simplify Clause": "விதிமுறையை எளிதாக்கு",
   "Generating plain-English redraft...": "எளிய ஆங்கில மறுவரைவை உருவாக்குகிறது...",
   "Simplification failed.": "எளிமையாக்கம் தோல்வியடைந்தது.",

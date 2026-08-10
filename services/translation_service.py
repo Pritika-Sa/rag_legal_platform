@@ -1,41 +1,41 @@
 """
-Reusable, presentation-layer-only translation service.
+Reusable translation service, backed by IndicTrans2 (AI4Bharat) running
+entirely locally via CTranslate2 — no external API calls, no API keys, no
+billing. Model weights are pulled into the local HuggingFace cache
+(~/.cache/huggingface) the first time each direction is used; every call
+after that, including the model-loading step itself, runs fully offline
+(translate_texts() falls back to the local cache automatically if it can't
+reach the Hub, so a machine that's already downloaded both directions once
+needs no network at all).
 
-Backed by IndicTrans2 (AI4Bharat) running entirely locally via
-CTranslate2 — no external API calls, no API keys, no billing. Model
-weights are pulled into the local HuggingFace cache (~/.cache/huggingface)
-the first time each direction is used; every call after that, including
-the model-loading step itself, runs fully offline (translate_texts()
-falls back to the local cache automatically if it can't reach the Hub,
-so a machine that's already downloaded both directions once needs no
-network at all).
-
-Used exclusively by api/routers/translate.py to translate already-
-generated response text for display — never called from anywhere in the
-RAG/agents/risk/authenticity pipeline itself, and never persists a
-translated string to MongoDB or any application datastore. It does
-persist to one thing: a local, file-backed translation-result cache (see
-_get_cache() below), which is a pure inference-result cache, not
-application data — clearing it changes nothing about the app's behavior
-beyond re-translating on the next request.
+Two callers, two directions:
+  - api/routers/translate.py (presentation layer, en->ta): translates
+    already-generated response text for display. Never persists a
+    translated string anywhere; the only thing it writes to is the local
+    file-backed inference-result cache (see _get_cache() below).
+  - services/document_translation_service.py (Stage-1 ingestion
+    preprocessing, ta->en): translates a newly-uploaded Tamil document's
+    extracted text to English before agents/orchestrator.py's
+    clause_processing_node and everything after it ever runs, so the rest
+    of the pipeline stays completely unmodified. That caller *does*
+    persist — the original Tamil text goes to the `translations` MongoDB
+    collection (via database/crud.py::set_document_translation) — but that
+    persistence lives entirely in the caller; this module still only ever
+    translates strings and returns them.
 
 The module is split into three layers on purpose:
   - `TranslationEngine` — a swappable backend contract. Today only
     IndicTrans2Engine implements it, but a future engine (a different
     local model, a different API) can be swapped in by changing what
-    `_get_engine()` constructs, without touching the router, the
-    frontend, or the translate_text/translate_texts call sites.
+    `_get_engine()` constructs, without touching either caller.
   - The persistent cache (`_get_cache()` / `_cache_key()`) — sits in
     front of the engine so a previously-seen (source_language,
     target_language, text) triple never touches IndicTrans2 again, on
     this run or any future one.
   - `translate_text` / `translate_texts` — the stable public API,
     parameterized by both target_language *and* source_language (default
-    "en"). The "View in Tamil" feature only ever calls these with the
-    default en->ta direction, but the indic-en direction is already
-    wired up (see IndicTrans2Engine._direction_for) so it can be reused
-    as-is for future Tamil-document ingestion (ta->en) without any
-    changes to this module.
+    "en"), which is what let the ta->en ingestion direction reuse this
+    module as-is, with no changes, once a second caller needed it.
 """
 from __future__ import annotations
 

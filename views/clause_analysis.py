@@ -260,7 +260,19 @@ def render():
             # while collapsed, see render_toggle docstring) ──────────
             if render_toggle(f"clause_{cid}_text_expanded", f"btn_clause_{cid}_text", "View Original Clause Text"):
                 with st.container(border=True):
-                    st.write(text_content or "No text extracted for this clause.")
+                    original_text = c.get("original_text")
+                    if original_text:
+                        # Tamil-origin document: show the real original
+                        # Tamil clause alongside the processed English text
+                        # the rest of the pipeline (risk, embeddings, RAG,
+                        # ...) actually operates on, rather than mislabeling
+                        # the translation as the original.
+                        st.markdown("🇮🇳 **Tamil Original**")
+                        st.write(original_text)
+                        st.markdown("🇬🇧 **English Translation**")
+                        st.write(text_content or "No text extracted for this clause.")
+                    else:
+                        st.write(text_content or "No text extracted for this clause.")
 
             # ── Simplify Clause (Agent 7) — runs the moment this section is
             # opened, no separate "Simplify" button needed. Cached per

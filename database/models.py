@@ -39,6 +39,10 @@ def init_db():
     db.retrieval_history.create_index("timestamp")
     db.retrieval_history.create_index("doc_id_scope")
 
+    # Stage-1 language detection / Tamil->English preprocessing record, one
+    # per document (upserted by doc_id, no auto-increment id needed).
+    db.translations.create_index("doc_id", unique=True)
+
     for collection_name in (
         "users", "documents", "clauses", "contradictions", "clause_versions", "audit_logs",
         "pages", "entities", "relationships", "retrieval_history",

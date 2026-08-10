@@ -8,6 +8,7 @@ logger = logging.getLogger(__name__)
 
 from agents.parser_agent import parse_document, parse_document_pages, enforce_chunk_bounds
 from agents.clause_identifier_agent import STRUCTURED_FIELD_TYPE, identify_clauses
+from agents.clause_refinement_agent import refine_clauses
 from agents.importance_agent import assess_clause_importance
 from agents.analyzer_agent import assess_clauses_batch
 from agents.risk_scoring_agent import assess_document_risk
@@ -19,6 +20,8 @@ from agents.authenticity_agent import assess_and_persist_document_authenticity
 from agents.audit_agent import perform_macro_audit
 from agents import graph_store
 from services.document_classifier import classify_document_type
+from services.document_translation_service import detect_and_translate
+from services.pii_masking_service import mask_document_pii
 from utils.doc_classifier import detect_language
 
 from database import crud
@@ -32,6 +35,12 @@ class AgentState(TypedDict):
     doc_hash: str
     doc_id: int
     raw_sections: List[Dict[str, Any]]
+    # Pre-translation sections for Tamil-origin documents only (same order/
+    # length as raw_sections by construction of detect_and_translate) - None
+    # for English documents. Display-only: lets clause_processing_node look
+    # up each clause's real original-language text without retranslating or
+    # touching clause identification itself. See _attach_original_clause_text.
+    original_raw_sections: Optional[List[Dict[str, Any]]]
     identified_clauses: List[Dict[str, Any]]
     db_clauses: List[Dict[str, Any]]
     contradictions: List[Dict[str, Any]]
@@ -42,6 +51,17 @@ class AgentState(TypedDict):
     parsing_quality_warning: Optional[str]
     document_type: str
     language: str
+    # Tamil-document ingestion preprocessing (see
+    # services/document_translation_service.py) - original_language/
+    # processed_language/was_translated/translation_status describe what
+    # happened in parse_document_node, before any other node runs. `language`
+    # above is unrelated: it's clause_processing_node's own per-document
+    # detection, which naturally reads "en" here since raw_sections is
+    # already translated by the time that node runs.
+    original_language: str
+    processed_language: Optional[str]
+    was_translated: bool
+    translation_status: str
     document_risk_score: int
     document_risk_level: str
     document_risk_recommendations: str
@@ -82,6 +102,35 @@ def _is_legal_clause(clause: Dict[str, Any]) -> bool:
     return clause.get("classification") != STRUCTURED_FIELD_TYPE
 
 
+def _attach_original_clause_text(identified: List[Dict[str, Any]], blocks: List[str],
+                                  original_raw_sections: Optional[List[Dict[str, Any]]]) -> None:
+    """Display-only: tags each identified clause in-place with the original
+    Tamil text of the section it came from, for Tamil-origin documents. A
+    no-op (leaves "original_text" unset) for English documents -- callers
+    only ever pass original_raw_sections for Tamil documents, see
+    parse_document_node -- or when a clause's source section can't be
+    matched; the frontend falls back to English-only display in both cases.
+
+    Reuses the exact substring-containment match
+    clause_identifier_agent.find_page_number already applies to attribute a
+    clause to its source section (`blocks` is the same translated
+    section-block list clause_processing_node built for page_mapping),
+    applied here against the parallel pre-translation section list instead.
+    Never re-translates or re-runs clause identification -- just looks up
+    which already-translated section produced this clause's English text.
+    """
+    if not original_raw_sections or len(original_raw_sections) != len(blocks):
+        return
+
+    original_blocks = [f"{s['section_name']}\n{s['text_content']}" for s in original_raw_sections]
+    for c in identified:
+        clause_text = c["text_content"].lower()
+        c["original_text"] = next(
+            (orig for block, orig in zip(blocks, original_blocks) if clause_text in block.lower()),
+            None,
+        )
+
+
 def _structured_field_risk_fields() -> Dict[str, Any]:
     """Risk-field values assigned to a structured/metadata field instead of
     running it through risk scoring — distinct from "None" earned by a
@@ -106,7 +155,22 @@ def get_file_hash(file_path):
 
 def parse_document_node(state: AgentState) -> Dict[str, Any]:
     """Stage 1 (no LLM): parse the file, enforce the 800-1000 char chunk
-    bound on every section, and persist raw per-page text (PDF only)."""
+    bound on every section, mask PII (see services/pii_masking_service.py -
+    the single integration point for PII masking, run before translation so
+    Tamil PII is caught in its source language rather than after a
+    translation round-trip), detect the document's language and translate
+    it to English if it's Tamil (see services/document_translation_service.py
+    - the single integration point for multilingual ingestion, so every
+    later node keeps operating purely on English, PII-masked text exactly
+    as before), and persist raw per-page text (PDF only).
+
+    Pipeline order is load-bearing: text extraction -> PII masking ->
+    (if Tamil) translation -> everything else. Masking first means every
+    downstream consumer of raw_sections/pages (translation's own persisted
+    "original_text" audit copy, clause identification, risk scoring,
+    authenticity, embeddings/RAG) inherits the masking guarantee with zero
+    changes of its own - none of them can see raw PII because none of them
+    ever sees the pre-masking text."""
     file_path = state["file_path"]
     doc_name = os.path.basename(file_path)
     try:
@@ -120,11 +184,48 @@ def parse_document_node(state: AgentState) -> Dict[str, Any]:
         doc_id = crud.add_document(doc_name, file_path, doc_hash, user_id=state.get("user_id"))
 
         pages = parse_document_pages(file_path)
-        if pages:
-            crud.add_pages_bulk(doc_id, pages)
+
+        masking_outcome = mask_document_pii(raw_sections, pages)
+        raw_sections, pages = masking_outcome.raw_sections, masking_outcome.pages
+        if masking_outcome.enabled:
+            crud.add_audit_log(
+                "pii_masking",
+                f"Doc {doc_id}: masked {masking_outcome.total_masked} PII entities "
+                f"({masking_outcome.entity_counts}) [language={masking_outcome.language_used}]",
+            )
+
+        outcome = detect_and_translate(raw_sections, pages)
+
+        if outcome.pages:
+            crud.add_pages_bulk(doc_id, outcome.pages)
+
+        crud.set_document_translation(
+            doc_id,
+            original_language=outcome.original_language,
+            processed_language=outcome.processed_language,
+            was_translated=outcome.was_translated,
+            translation_status=outcome.translation_status,
+            original_text=outcome.original_text,
+        )
+        crud.update_document_analysis(
+            doc_id,
+            original_language=outcome.original_language,
+            processed_language=outcome.processed_language,
+            was_translated=outcome.was_translated,
+            translation_status=outcome.translation_status,
+        )
+
+        if outcome.translation_status == "failed":
+            return {"doc_name": doc_name, "doc_hash": doc_hash, "doc_id": doc_id,
+                    "error": f"Tamil translation failed: {outcome.error}"}
 
         return {"doc_name": doc_name, "doc_hash": doc_hash, "doc_id": doc_id,
-                "raw_sections": raw_sections, "error": ""}
+                "raw_sections": outcome.raw_sections, "error": "",
+                "original_raw_sections": raw_sections if outcome.was_translated else None,
+                "original_language": outcome.original_language,
+                "processed_language": outcome.processed_language,
+                "was_translated": outcome.was_translated,
+                "translation_status": outcome.translation_status}
     except Exception as e:
         return {"error": f"Parsing failed: {str(e)}"}
 
@@ -226,6 +327,19 @@ def clause_processing_node(state: AgentState) -> Dict[str, Any]:
             {"section_name": sec["section_name"], "text_content": sec["text_content"], "classification": "General"}
             for sec in raw_sections
         ]
+
+    _attach_original_clause_text(identified, blocks, state.get("original_raw_sections"))
+
+    # LLM refinement pass (chunk-bounded, never the full document -- see
+    # clause_refinement_agent.py): cleans OCR/formatting noise and improves
+    # titles on top of the rule engine's own boundaries/classification.
+    # Runs after identification, before importance/risk scoring, and never
+    # replaces identify_clauses() -- on any failure it leaves clauses exactly
+    # as the rule engine produced them.
+    try:
+        identified = refine_clauses(identified)
+    except Exception as e:
+        logger.exception(f"Clause refinement failed (doc_id={state.get('doc_id')}): {e}")
 
     parsing_quality_warning = None
     if len(identified) < 3:
@@ -504,11 +618,13 @@ def run_orchestration(file_path: str, user_id: int = None) -> Dict[str, Any]:
         "file_path": file_path,
         "user_id": user_id,
         "doc_name": "", "doc_hash": "", "doc_id": -1,
-        "raw_sections": [], "identified_clauses": [],
+        "raw_sections": [], "original_raw_sections": None, "identified_clauses": [],
         "db_clauses": [], "contradictions": [],
         "audit_score": 0, "error": "",
         "parsing_quality_warning": None,
         "document_type": "General Contract", "language": "unknown",
+        "original_language": "unknown", "processed_language": None,
+        "was_translated": False, "translation_status": "skipped",
         "document_risk_score": 0, "document_risk_level": "Low", "document_risk_recommendations": "",
         "authenticity_score": 0, "authenticity_level": "Unknown", "authenticity_warnings": [],
         "clause_count": 0,

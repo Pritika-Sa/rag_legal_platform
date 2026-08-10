@@ -1,0 +1,690 @@
+<title>Privacy-First Ingestion Pipeline — Legal RAG</title>
+<style>
+  @font-face {
+    /* System serif stack only — no CDN fonts under this CSP. Named for
+       clarity in devtools; every rule below references the stack, not
+       this face directly. */
+    font-family: 'stack-note';
+    src: local('a');
+  }
+
+  :root {
+    --paper: #F6F3EC;
+    --paper-raised: #FFFFFF;
+    --paper-sunken: #EDE8DA;
+    --ink: #1D1A15;
+    --ink-soft: #5B5648;
+    --ink-faint: #8A8471;
+    --rule: #DBD4C2;
+    --rule-strong: #C3BAA2;
+    --accent: #1F3A5F;
+    --accent-soft: #E6ECF3;
+    --gold: #93692A;
+    --gold-soft: #F1E7D2;
+    --danger: #8C2F26;
+    --danger-soft: #F3E4E0;
+    --redact-bg: #1A1A1A;
+    --redact-fg: #F2EEE4;
+    --shadow: 0 1px 2px rgba(29,26,21,0.06), 0 8px 24px -12px rgba(29,26,21,0.18);
+
+    --serif: Iowan Old Style, 'Palatino Linotype', Palatino, 'URW Palladio L', Georgia, 'Times New Roman', serif;
+    --sans: Seravek, Optima, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #15171B;
+      --paper-raised: #1D2025;
+      --paper-sunken: #101215;
+      --ink: #E9E4D6;
+      --ink-soft: #A9A290;
+      --ink-faint: #716C5D;
+      --rule: #33363C;
+      --rule-strong: #454951;
+      --accent: #7FA5D1;
+      --accent-soft: #202A38;
+      --gold: #D3A75C;
+      --gold-soft: #2E2818;
+      --danger: #DE8377;
+      --danger-soft: #322020;
+      --redact-bg: #0B0C0D;
+      --redact-fg: #EDE9DC;
+      --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 12px 28px -12px rgba(0,0,0,0.6);
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #15171B;
+    --paper-raised: #1D2025;
+    --paper-sunken: #101215;
+    --ink: #E9E4D6;
+    --ink-soft: #A9A290;
+    --ink-faint: #716C5D;
+    --rule: #33363C;
+    --rule-strong: #454951;
+    --accent: #7FA5D1;
+    --accent-soft: #202A38;
+    --gold: #D3A75C;
+    --gold-soft: #2E2818;
+    --danger: #DE8377;
+    --danger-soft: #322020;
+    --redact-bg: #0B0C0D;
+    --redact-fg: #EDE9DC;
+    --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 12px 28px -12px rgba(0,0,0,0.6);
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  ::selection { background: var(--gold-soft); color: var(--ink); }
+
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px;
+  }
+
+  .sheet {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 0 28px 120px;
+  }
+
+  /* ---------- Masthead ---------- */
+  .masthead {
+    padding: 56px 0 36px;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 48px;
+  }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--gold);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 22px; height: 1px;
+    background: var(--gold);
+    display: inline-block;
+  }
+  h1 {
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: clamp(30px, 4.4vw, 42px);
+    line-height: 1.12;
+    letter-spacing: -0.01em;
+    margin: 0 0 14px;
+    text-wrap: balance;
+  }
+  .dek {
+    font-size: 16.5px;
+    color: var(--ink-soft);
+    max-width: 62ch;
+    margin: 0;
+  }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 22px;
+    margin-top: 26px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-faint);
+  }
+  .meta-row span b { color: var(--ink-soft); font-weight: 600; }
+
+  /* ---------- Section scaffolding ---------- */
+  section { margin-bottom: 64px; }
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+  .section-num {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--gold);
+    background: var(--gold-soft);
+    border-radius: 3px;
+    padding: 2px 7px;
+    flex: none;
+  }
+  h2 {
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: 23px;
+    margin: 0;
+    letter-spacing: -0.005em;
+    text-wrap: balance;
+  }
+  h3 {
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 14.5px;
+    margin: 0 0 10px;
+    color: var(--ink);
+  }
+  p { max-width: 70ch; }
+  p.tight { max-width: 68ch; }
+  .lede { font-size: 16px; color: var(--ink-soft); max-width: 66ch; }
+
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code {
+    background: var(--paper-sunken);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 0.1em 0.4em;
+  }
+  pre {
+    background: var(--paper-sunken);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 12.8px;
+    line-height: 1.65;
+  }
+  pre code { background: none; border: none; padding: 0; }
+
+  /* redaction-bar motif for masked placeholder tokens */
+  .redact {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 0.86em;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--redact-fg);
+    background: var(--redact-bg);
+    padding: 0.12em 0.5em;
+    border-radius: 2px;
+  }
+
+  /* ---------- Diagram card ---------- */
+  .figure-card {
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    padding: 28px 20px 18px;
+  }
+  figure { margin: 0; }
+  svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+  figcaption {
+    font-size: 13px;
+    color: var(--ink-soft);
+    text-align: center;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--rule);
+    max-width: 60ch;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  /* ---------- Taxonomy table ---------- */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 13.5px; }
+  thead th {
+    text-align: left;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    background: var(--paper-sunken);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+  tbody td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--paper-sunken); }
+  td.category { font-weight: 700; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-faint); white-space: nowrap; }
+  td.method { color: var(--ink-soft); font-size: 12.8px; }
+
+  /* ---------- Decision cards ---------- */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 720px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--paper-raised);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 18px 20px;
+  }
+  .card p { font-size: 13.8px; color: var(--ink-soft); margin: 0; max-width: 100%; }
+  .card h3 { margin-bottom: 8px; }
+  .card .why {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--rule);
+    font-size: 12.6px;
+    color: var(--ink-faint);
+  }
+  .card .why b { color: var(--gold); font-weight: 700; }
+
+  /* ---------- Edge case list ---------- */
+  .edge {
+    display: grid;
+    grid-template-columns: 168px 1fr;
+    gap: 4px 22px;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .edge:last-child { border-bottom: none; }
+  .edge-label {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--danger);
+    background: var(--danger-soft);
+    align-self: start;
+    padding: 3px 9px;
+    border-radius: 3px;
+    line-height: 1.4;
+  }
+  .edge-body p { font-size: 13.8px; color: var(--ink-soft); margin: 0 0 6px; max-width: 100%; }
+  .edge-body p:last-child { margin-bottom: 0; }
+  .edge-body .fix { color: var(--ink); }
+  .edge-body .fix b { color: var(--accent); font-weight: 700; }
+
+  /* ---------- Security verdict table ---------- */
+  .verdict-row {
+    display: grid;
+    grid-template-columns: 26px 1fr;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--rule);
+    align-items: start;
+  }
+  .verdict-row:last-child { border-bottom: none; }
+  .check {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700;
+    flex: none;
+    margin-top: 1px;
+  }
+  .verdict-row p { font-size: 13.8px; margin: 0; color: var(--ink-soft); max-width: 100%; }
+  .verdict-row p b { color: var(--ink); font-weight: 600; }
+
+  /* ---------- Footer ---------- */
+  footer {
+    border-top: 1px solid var(--rule);
+    padding-top: 24px;
+    margin-top: 72px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink-faint);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .figure-card { transition: box-shadow 0.2s ease; }
+  }
+</style>
+
+<div class="sheet">
+
+  <header class="masthead">
+    <div class="eyebrow">Ingestion Pipeline · Design Note</div>
+    <h1>A privacy-first front door for the Legal RAG pipeline</h1>
+    <p class="dek">
+      Where PII masking sits, why it sits <em>before</em> translation and not after,
+      and what every stage downstream inherits for free because of that ordering.
+    </p>
+    <div class="meta-row">
+      <span><b>Scope</b> agents/orchestrator.py → parse_document_node</span>
+      <span><b>New module</b> services/pii_masking_service.py</span>
+      <span><b>Languages</b> English, Tamil</span>
+      <span><b>LLM contact with raw PII</b> none</span>
+    </div>
+  </header>
+
+  <section id="pipeline">
+    <div class="section-head">
+      <span class="section-num">01</span>
+      <h2>The pipeline, with masking inserted</h2>
+    </div>
+    <p class="lede">
+      One stage was added; nothing after it changed. The mechanism worth seeing is the
+      boundary on the right: every node below that line receives text that has already
+      had its identity-bearing spans replaced — none of them had to be told that.
+    </p>
+
+    <div class="figure-card">
+      <figure>
+        <svg viewBox="0 0 860 620" role="img" aria-label="Ingestion pipeline flow chart. Text extraction feeds PII masking. PII masking feeds a language check: English documents go straight to clause extraction; Tamil documents pass through IndicTrans2 translation first, then rejoin the same clause extraction path. From clause extraction, the flow continues through risk scoring, authenticity scoring, and embeddings into ChromaDB, ending at RAG question answering. A bracket on the right marks every stage from clause extraction onward as receiving only masked text, and a bracket on the left marks PII masking as the sole stage that ever sees raw text.">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+
+          <!-- grid: node width 300, x-left 40, x-right (fork) 300/560 -->
+          <!-- Stage 1: text extraction -->
+          <rect x="40" y="20" width="300" height="52" rx="8" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.55"/>
+          <text x="190" y="41" text-anchor="middle" font-family="var(--mono)" font-size="10" letter-spacing="0.06em" fill="currentColor" opacity="0.55">STAGE 0</text>
+          <text x="190" y="59" text-anchor="middle" font-family="var(--sans)" font-size="13.5" fill="currentColor">Text extraction (PDF / DOCX)</text>
+
+          <line x1="190" y1="72" x2="190" y2="100" stroke="currentColor" stroke-width="1.4" marker-end="url(#arrow)" opacity="0.55"/>
+          <text x="204" y="90" font-family="var(--mono)" font-size="10.5" fill="currentColor" opacity="0.6">raw_sections, pages</text>
+
+          <!-- Stage 2: PII masking — the accent stage -->
+          <rect x="20" y="102" width="340" height="66" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.8"/>
+          <text x="190" y="126" text-anchor="middle" font-family="var(--mono)" font-size="10" letter-spacing="0.06em" fill="var(--accent)">STAGE 1 · NEW</text>
+          <text x="190" y="145" text-anchor="middle" font-family="var(--sans)" font-size="13.5" font-weight="700" fill="var(--accent)">PII masking</text>
+          <text x="190" y="160" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="var(--accent)" opacity="0.85">regex + spaCy/IndicNER, one batch call</text>
+
+          <line x1="190" y1="168" x2="190" y2="196" stroke="currentColor" stroke-width="1.4" marker-end="url(#arrow)" opacity="0.55"/>
+          <text x="204" y="186" font-family="var(--mono)" font-size="10.5" fill="currentColor" opacity="0.6">masked text only</text>
+
+          <!-- Stage 3: language check -->
+          <path d="M 190 198 L 260 226 L 190 254 L 120 226 Z" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.7"/>
+          <text x="190" y="222" text-anchor="middle" font-family="var(--sans)" font-size="11.5" fill="currentColor">detect_language</text>
+          <text x="190" y="236" text-anchor="middle" font-family="var(--sans)" font-size="11.5" fill="currentColor">== ta ?</text>
+
+          <!-- fork left: English -->
+          <line x1="120" y1="226" x2="70" y2="226" stroke="currentColor" stroke-width="1.4" opacity="0.6"/>
+          <line x1="70" y1="226" x2="70" y2="300" stroke="currentColor" stroke-width="1.4" opacity="0.6"/>
+          <text x="58" y="264" font-family="var(--mono)" font-size="10" fill="currentColor" opacity="0.6" transform="rotate(-90 58 264)">no — english</text>
+
+          <!-- fork right: Tamil -->
+          <line x1="260" y1="226" x2="560" y2="226" stroke="currentColor" stroke-width="1.4" opacity="0.6"/>
+          <line x1="560" y1="226" x2="560" y2="270" stroke="currentColor" stroke-width="1.4" marker-end="url(#arrow)" opacity="0.6"/>
+          <text x="410" y="218" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="currentColor" opacity="0.6">yes — tamil</text>
+
+          <!-- Tamil-only: translation -->
+          <rect x="410" y="272" width="300" height="58" rx="8" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.7" stroke-dasharray="4 3"/>
+          <text x="560" y="295" text-anchor="middle" font-family="var(--mono)" font-size="10" letter-spacing="0.06em" fill="currentColor" opacity="0.6">TAMIL ONLY</text>
+          <text x="560" y="314" text-anchor="middle" font-family="var(--sans)" font-size="12.5" fill="currentColor">IndicTrans2 ta→en (1 batch call)</text>
+
+          <line x1="560" y1="330" x2="560" y2="352" stroke="currentColor" stroke-width="1.4" opacity="0.6"/>
+          <line x1="560" y1="352" x2="190" y2="352" stroke="currentColor" stroke-width="1.4" opacity="0.6"/>
+
+          <!-- English path down to same rejoin point -->
+          <line x1="70" y1="300" x2="70" y2="352" stroke="currentColor" stroke-width="1.4" opacity="0.6"/>
+          <line x1="70" y1="352" x2="190" y2="352" stroke="currentColor" stroke-width="1.4" opacity="0.6"/>
+          <line x1="190" y1="352" x2="190" y2="378" stroke="currentColor" stroke-width="1.4" marker-end="url(#arrow)" opacity="0.6"/>
+
+          <!-- Downstream stack, all masked-only -->
+          <rect x="60" y="380" width="260" height="44" rx="7" fill="var(--paper-sunken)" stroke="currentColor" stroke-width="1.2" opacity="0.85"/>
+          <text x="190" y="407" text-anchor="middle" font-family="var(--sans)" font-size="12.5" fill="currentColor">Clause identification</text>
+
+          <line x1="190" y1="424" x2="190" y2="440" stroke="currentColor" stroke-width="1.2" marker-end="url(#arrow)" opacity="0.6"/>
+
+          <rect x="60" y="442" width="260" height="44" rx="7" fill="var(--paper-sunken)" stroke="currentColor" stroke-width="1.2" opacity="0.85"/>
+          <text x="190" y="469" text-anchor="middle" font-family="var(--sans)" font-size="12.5" fill="currentColor">Risk + authenticity scoring</text>
+
+          <line x1="190" y1="486" x2="190" y2="502" stroke="currentColor" stroke-width="1.2" marker-end="url(#arrow)" opacity="0.6"/>
+
+          <rect x="60" y="504" width="260" height="44" rx="7" fill="var(--paper-sunken)" stroke="currentColor" stroke-width="1.2" opacity="0.85"/>
+          <text x="190" y="531" text-anchor="middle" font-family="var(--sans)" font-size="12.5" fill="currentColor">Embeddings → ChromaDB</text>
+
+          <line x1="190" y1="548" x2="190" y2="564" stroke="currentColor" stroke-width="1.2" marker-end="url(#arrow)" opacity="0.6"/>
+
+          <rect x="60" y="566" width="260" height="44" rx="7" fill="var(--paper-sunken)" stroke="currentColor" stroke-width="1.2" opacity="0.85"/>
+          <text x="190" y="593" text-anchor="middle" font-family="var(--sans)" font-size="12.5" fill="currentColor">RAG Q&amp;A (Groq)</text>
+
+          <!-- boundary bracket -->
+          <path d="M 345 378 L 360 378 L 360 610 L 345 610" fill="none" stroke="var(--accent)" stroke-width="1.6" opacity="0.9"/>
+          <text x="372" y="470" font-family="var(--sans)" font-size="11.5" font-weight="700" fill="var(--accent)" transform="rotate(90 372 470)" text-anchor="middle">only ever sees masked text</text>
+
+          <!-- left boundary marking the ONE stage with raw access -->
+          <path d="M 15 102 L 5 102 L 5 168 L 15 168" fill="none" stroke="var(--accent)" stroke-width="1.6" opacity="0.9"/>
+
+        </svg>
+        <figcaption>
+          PII masking is inserted once, right after text extraction and before the Tamil→English
+          translation fork. It is the single stage in the whole pipeline that ever touches raw
+          extracted text — everything from clause identification onward, on both the English and
+          the translated-Tamil paths, receives masked text by construction.
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="mechanism">
+    <div class="section-head">
+      <span class="section-num">02</span>
+      <h2>Inside the masking stage</h2>
+    </div>
+    <p class="lede">
+      Two detectors run over the same text — a set of anchored/format regexes for structured
+      identifiers, and an NER pass for person names — and their spans are merged once, not
+      layered as two separate rewrite passes.
+    </p>
+
+    <div class="figure-card">
+      <figure>
+        <svg viewBox="0 0 860 300" role="img" aria-label="Diagram of the masking mechanism. Section and page text feeds two parallel detectors: a regex detector for emails, phone numbers, Aadhaar, PAN, IFSC, account numbers, policy and contract IDs, DOB, and addresses; and an NER detector, spaCy for English or IndicNER for Tamil, for person names, with a signature-context check that relabels a person span as signatory. Both detectors output character spans into one overlap resolver, which sorts by priority — structured IDs first, addresses next, person names last — and keeps the first non-overlapping span at each position. The resolved spans then drive one left-to-right pass that swaps each span for its bracketed placeholder and copies everything else through unchanged.">
+          <defs>
+            <marker id="arrow2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+
+          <!-- input -->
+          <rect x="20" y="118" width="150" height="56" rx="7" fill="var(--paper-sunken)" stroke="currentColor" stroke-width="1.3" opacity="0.85"/>
+          <text x="95" y="141" text-anchor="middle" font-family="var(--sans)" font-size="12" fill="currentColor">section + page</text>
+          <text x="95" y="157" text-anchor="middle" font-family="var(--sans)" font-size="12" fill="currentColor">text (batched)</text>
+
+          <!-- two branches -->
+          <line x1="170" y1="146" x2="200" y2="90" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow2)" opacity="0.6"/>
+          <line x1="170" y1="146" x2="200" y2="204" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow2)" opacity="0.6"/>
+
+          <rect x="204" y="58" width="220" height="66" rx="7" fill="none" stroke="currentColor" stroke-width="1.3" opacity="0.85"/>
+          <text x="314" y="82" text-anchor="middle" font-family="var(--mono)" font-size="10" letter-spacing="0.05em" fill="currentColor" opacity="0.6">DETECTOR A</text>
+          <text x="314" y="100" text-anchor="middle" font-family="var(--sans)" font-size="12.5" fill="currentColor">Anchored / format regex</text>
+          <text x="314" y="115" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="currentColor" opacity="0.6">email · phone · aadhaar · pan · ifsc …</text>
+
+          <rect x="204" y="172" width="220" height="66" rx="7" fill="none" stroke="currentColor" stroke-width="1.3" opacity="0.85"/>
+          <text x="314" y="196" text-anchor="middle" font-family="var(--mono)" font-size="10" letter-spacing="0.05em" fill="currentColor" opacity="0.6">DETECTOR B</text>
+          <text x="314" y="214" text-anchor="middle" font-family="var(--sans)" font-size="12.5" fill="currentColor">NER (spaCy / IndicNER)</text>
+          <text x="314" y="229" text-anchor="middle" font-family="var(--mono)" font-size="10" fill="currentColor" opacity="0.6">PERSON, + signature-window check</text>
+
+          <line x1="424" y1="91" x2="470" y2="146" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow2)" opacity="0.6"/>
+          <line x1="424" y1="205" x2="470" y2="150" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow2)" opacity="0.6"/>
+
+          <!-- resolver -->
+          <rect x="474" y="112" width="200" height="66" rx="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.6"/>
+          <text x="574" y="136" text-anchor="middle" font-family="var(--mono)" font-size="10" letter-spacing="0.05em" fill="var(--accent)">RESOLVE OVERLAPS</text>
+          <text x="574" y="154" text-anchor="middle" font-family="var(--sans)" font-size="12" fill="var(--accent)">priority-ordered,</text>
+          <text x="574" y="169" text-anchor="middle" font-family="var(--sans)" font-size="12" fill="var(--accent)">first claim wins</text>
+
+          <line x1="674" y1="145" x2="716" y2="145" stroke="currentColor" stroke-width="1.3" marker-end="url(#arrow2)" opacity="0.6"/>
+
+          <!-- single pass replace -->
+          <rect x="720" y="112" width="120" height="66" rx="7" fill="var(--redact-bg)" stroke="var(--redact-bg)" stroke-width="1.3"/>
+          <text x="780" y="140" text-anchor="middle" font-family="var(--sans)" font-size="12" fill="var(--redact-fg)">single</text>
+          <text x="780" y="156" text-anchor="middle" font-family="var(--sans)" font-size="12" fill="var(--redact-fg)">left-to-right</text>
+          <text x="780" y="172" text-anchor="middle" font-family="var(--sans)" font-size="12" fill="var(--redact-fg)">replace</text>
+
+          <text x="574" y="266" text-anchor="middle" font-family="var(--mono)" font-size="11.5" fill="currentColor" opacity="0.75">
+            priority: EMAIL/PAN/IFSC → AADHAAR/ACCOUNT/PHONE → POLICY/CONTRACT ID → DOB → ADDRESS → PINCODE → SIGNATORY → PERSON
+          </text>
+        </svg>
+        <figcaption>
+          Both detectors run against the original text and hand back character spans, not
+          already-rewritten strings — so overlap resolution can compare them directly, and the
+          document is rewritten exactly once. A structured ID always wins a tie over a bare
+          NER guess sitting on the same characters.
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="taxonomy">
+    <div class="section-head">
+      <span class="section-num">03</span>
+      <h2>Masking taxonomy</h2>
+    </div>
+    <p class="lede">Every field the spec asked for, its placeholder, and the detector responsible for it.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Category</th><th>Field</th><th>Placeholder</th><th>Detector</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="category">Identity</td><td>Person names</td><td><span class="redact">[PERSON]</span></td><td class="method">spaCy <code>en_core_web_sm</code> / IndicNER</td></tr>
+          <tr><td class="category">Identity</td><td>Signatures / initials</td><td><span class="redact">[SIGNATORY]</span></td><td class="method">NER hit inside a signature-keyword window, or the anchored "Signed by:" regex</td></tr>
+          <tr><td class="category">Contact</td><td>Emails</td><td><span class="redact">[EMAIL]</span></td><td class="method">RFC-shaped regex</td></tr>
+          <tr><td class="category">Contact</td><td>Phone numbers</td><td><span class="redact">[PHONE]</span></td><td class="method">10-digit mobile format + keyword-anchored fallback</td></tr>
+          <tr><td class="category">Govt. ID</td><td>Aadhaar</td><td><span class="redact">[AADHAAR]</span></td><td class="method">UIDAI 4-4-4 grouping</td></tr>
+          <tr><td class="category">Govt. ID</td><td>PAN</td><td><span class="redact">[PAN]</span></td><td class="method">fixed 5-letter/4-digit/1-letter format</td></tr>
+          <tr><td class="category">Govt. ID</td><td>Passport / license</td><td><span class="redact">[ID]</span></td><td class="method">passport format regex + license keyword anchor</td></tr>
+          <tr><td class="category">Address</td><td>Full address</td><td><span class="redact">[ADDRESS]</span></td><td class="method">keyword-anchored block capture ("residing at", "registered office", …)</td></tr>
+          <tr><td class="category">Address</td><td>PIN code</td><td><span class="redact">[PINCODE]</span></td><td class="method">keyword-anchored 6-digit capture</td></tr>
+          <tr><td class="category">Financial</td><td>Bank account no.</td><td><span class="redact">[ACCOUNT]</span></td><td class="method">"account no" / "a/c no" anchored, 9–18 digits</td></tr>
+          <tr><td class="category">Financial</td><td>IFSC</td><td><span class="redact">[IFSC]</span></td><td class="method">fixed 4-letter/0/6-alnum format</td></tr>
+          <tr><td class="category">Financial</td><td>Card / UPI</td><td><span class="redact">[PAYMENT_ID]</span></td><td class="method">13–19 digit card format; <code>handle@psp</code> UPI shape (email pattern excluded first)</td></tr>
+          <tr><td class="category">Personal</td><td>Date of birth</td><td><span class="redact">[DOB]</span></td><td class="method">"DOB" / "date of birth" / "born on" anchored only — never a bare date</td></tr>
+          <tr><td class="category">Document ID</td><td>Policy number</td><td><span class="redact">[POLICY_ID]</span></td><td class="method">"policy no/number/id" anchored</td></tr>
+          <tr><td class="category">Document ID</td><td>Contract ID</td><td><span class="redact">[CONTRACT_ID]</span></td><td class="method">"contract/agreement no/id/ref" anchored</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="decisions">
+    <div class="section-head">
+      <span class="section-num">04</span>
+      <h2>Design decisions</h2>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Mask before translation, not after</h3>
+        <p>Tamil source text is masked in its own script, before IndicTrans2 ever sees it. The pre-translation "original_text" audit copy that <code>document_translation_service.py</code> persists to Mongo is built from this function's output — so it's masked too, automatically.</p>
+        <div class="why"><b>Why —</b> masking after translation would need a second pass, and would leave the Tamil <code>original_text</code> record (a real, already-existing field in the <code>translations</code> collection) holding raw PII with no plan to ever mask it.</div>
+      </div>
+      <div class="card">
+        <h3>Regex claims a span before NER can</h3>
+        <p>Every candidate span — from both detectors — is resolved by priority before any text is rewritten: structured, low-false-positive formats (email, PAN, IFSC, Aadhaar) go first; the broadest, most heuristic signal (a bare NER <code>PERSON</code> guess) goes last.</p>
+        <div class="why"><b>Why —</b> a name-shaped substring inside an account number, or an NER model mis-tagging a defined legal term as a person, can never steal a span that a precise, anchored pattern already owns.</div>
+      </div>
+      <div class="card">
+        <h3>Every anchor is a keyword, not a bare shape</h3>
+        <p>DOB, address, policy ID, and contract ID are only masked when they follow an explicit label ("Date of Birth:", "Policy No:", "residing at"). Aadhaar/PAN/IFSC/email are the exception — their government-mandated formats are distinctive enough to match unlabeled.</p>
+        <div class="why"><b>Why —</b> this is what keeps a plain agreement date ("by 31/12/2026") or a monetary figure untouched — the spec's explicit "do not mask" list — without hand-listing every clause type to exclude.</div>
+      </div>
+      <div class="card">
+        <h3>One batched model call per document</h3>
+        <p>Every section's and page's text is collected into one list and handed to <code>nlp.pipe()</code> (spaCy) or one HuggingFace pipeline call (IndicNER) — not one model invocation per clause.</p>
+        <div class="why"><b>Why —</b> the same reason <code>translate_texts()</code> batches: model-loading and inference overhead is paid once per document, not once per section, which is what keeps this viable on large filings.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="edge-cases">
+    <div class="section-head">
+      <span class="section-num">05</span>
+      <h2>Edge cases, stated plainly</h2>
+    </div>
+    <p class="lede">Matching this codebase's own convention of naming a model's limitations in the docstring rather than glossing over them.</p>
+
+    <div class="edge">
+      <div class="edge-label">Tamil names</div>
+      <div class="edge-body">
+        <p>spaCy has no Tamil model. IndicNER (AI4Bharat, Naamapadam-trained) fills the gap, but it's tuned on news-domain text, not legal prose — precision on a name buried in dense contract Tamil is lower than spaCy's on English.</p>
+        <p class="fix"><b>Mitigation —</b> regex coverage (email, phone, Aadhaar, PAN, IFSC, account numbers) is digit/Latin-script and language-independent, so it holds at full strength regardless of NER quality; IndicNER is the secondary layer specifically for names, same division of labor as the existing risk-engine NER usage.</p>
+      </div>
+    </div>
+    <div class="edge">
+      <div class="edge-label">Mixed-language docs</div>
+      <div class="edge-body">
+        <p>Language is detected once, document-level, on the leading text sample (<code>detect_language</code>). A contract that's mostly Tamil with an English signature block, or vice versa, gets one NER backend for the whole document.</p>
+        <p class="fix"><b>Mitigation —</b> this is an accepted, pre-existing limitation of the same detector the translation stage already relies on (not new here) — regex-based fields are unaffected either way, since they don't depend on which NER backend ran.</p>
+      </div>
+    </div>
+    <div class="edge">
+      <div class="edge-label">Digit collisions</div>
+      <div class="edge-body">
+        <p>Aadhaar (12 digits), phone (10 digits), and account numbers can all appear as substrings of one another in raw digit form.</p>
+        <p class="fix"><b>Mitigation —</b> every digit pattern uses <code>(?&lt;!\d)</code>/<code>(?!\d)</code> boundaries so one pattern can't match inside a longer number, and priority ordering plus longest-span-wins tie-breaking makes Aadhaar's 12-digit span claim the text before a coincidental 10-digit phone-shaped substring inside it can.</p>
+      </div>
+    </div>
+    <div class="edge">
+      <div class="edge-label">Address extraction</div>
+      <div class="edge-body">
+        <p>Full postal addresses have no fixed government format the way PAN or IFSC do. The keyword-anchored block capture is a heuristic, not a parser — an address with no anchoring phrase nearby, or one that runs past the 200-character cap, won't be fully caught.</p>
+        <p class="fix"><b>Honest limitation —</b> genuinely correct address extraction is its own NLP problem (segment-and-classify, not regex). This implementation optimizes for not over-masking legal prose over catching every unlabeled address; flagged here rather than overclaimed.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="security">
+    <div class="section-head">
+      <span class="section-num">06</span>
+      <h2>Why the LLM still can't do anything destructive</h2>
+    </div>
+    <p class="lede">This addition doesn't change the security posture already confirmed for the Q&amp;A path — it only ever runs before the LLM is in the picture at all.</p>
+
+    <div class="verdict-row">
+      <div class="check">✓</div>
+      <p><b>No new tool-calling surface.</b> Masking is plain Python — regex + a local NER model — with no LLM call anywhere in <code>pii_masking_service.py</code>. It runs entirely in Stage 1, before Groq is ever invoked.</p>
+    </div>
+    <div class="verdict-row">
+      <div class="check">✓</div>
+      <p><b>Fail-closed on bugs, fail-open only on config.</b> <code>PII_MASKING_ENABLED=false</code> is the one intentional bypass (an explicit ops decision); any exception inside the masking logic itself propagates out of <code>parse_document_node</code> rather than silently shipping unmasked text — it does not get caught and swallowed like the hallucination check does.</p>
+    </div>
+    <div class="verdict-row">
+      <div class="check">✓</div>
+      <p><b>Additive-only persistence.</b> The new stage writes one audit-log line (<code>crud.add_audit_log("pii_masking", …)</code>, entity <em>counts</em> only, never the masked values) — the same insert-only pattern already used for retrieval logging and document-risk logging elsewhere in this pipeline.</p>
+    </div>
+    <div class="verdict-row">
+      <div class="check">✓</div>
+      <p><b>No new reachability from chat input.</b> This module isn't imported by <code>agents/qa_agent.py</code> or any HTTP router — it only runs during document upload, on the ingestion path, which a chat message can't trigger.</p>
+    </div>
+  </section>
+
+  <section id="optional">
+    <div class="section-head">
+      <span class="section-num">07</span>
+      <h2>Optional extensions</h2>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Reversible masking, if the UI ever needs it</h3>
+        <p>Default is data minimization: nothing reversible is stored. If a "reveal original" UI feature is ever justified, don't reuse the literal <code>[PERSON]</code> tokens — switch to numbered placeholders (<code>[PERSON_1]</code>, <code>[PERSON_2]</code>) so a map can round-trip, encrypt that map at rest (Fernet, key outside Mongo — e.g. a KMS or env-scoped secret), and gate decryption behind the same ownership check <code>get_owned_document</code> already enforces.</p>
+        <div class="why"><b>Recommendation —</b> don't build this until a real feature needs it. An encrypted-but-present PII map is still a bigger blast radius than no map at all.</div>
+      </div>
+      <div class="card">
+        <h3>Better Tamil clause segmentation</h3>
+        <p><code>enforce_chunk_bounds</code>'s <code>RecursiveCharacterTextSplitter</code> uses English-punctuation separators by default. <code>indic-nlp-library</code> is already a dependency (for IndicTrans2's tokenizer) and ships a Tamil-aware sentence splitter — wiring it in as the separator list for Tamil documents would give cleaner chunk boundaries than falling through to character-count splitting.</p>
+        <div class="why"><b>Why it's separate —</b> orthogonal to masking; a chunking-quality improvement, not a privacy one, so it's called out here rather than folded into this change.</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>services/pii_masking_service.py · agents/orchestrator.py</span>
+    <span>legal-rag · privacy-first ingestion</span>
+  </footer>
+
+</div>

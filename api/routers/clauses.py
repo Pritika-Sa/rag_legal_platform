@@ -82,6 +82,7 @@ def get_clauses(doc_id: int, current_user: dict = Depends(get_current_user)):
                 compliance_impact=impact.compliance_impact if impact else None,
                 confidence_score=confidence,
                 impact_chart=impact_chart,
+                original_text=c.get("original_text"),
             )
         )
     return result

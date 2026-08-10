@@ -19,6 +19,10 @@ class ClauseWithIntelligence(BaseModel):
     compliance_impact: Optional[int] = None
     confidence_score: Optional[float] = None
     impact_chart: Optional[dict[str, Any]] = None
+    # Original-language clause text for Tamil-origin documents (see
+    # agents/orchestrator.py::_attach_original_clause_text) - None for
+    # English documents or when no source section could be matched.
+    original_text: Optional[str] = None
 
 
 class SimplifyResponse(BaseModel):

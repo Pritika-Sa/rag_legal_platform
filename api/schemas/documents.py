@@ -28,6 +28,10 @@ class ProcessResponse(BaseModel):
     document_risk_score: float
     authenticity_score: float
     parsing_quality_warning: Optional[str] = None
+    original_language: Optional[str] = None
+    processed_language: Optional[str] = None
+    was_translated: Optional[bool] = None
+    translation_status: Optional[str] = None
 
 
 class DashboardResponse(BaseModel):
