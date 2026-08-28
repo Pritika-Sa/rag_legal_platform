@@ -1,4 +1,4 @@
-import { Accordion, AccordionDetails, AccordionSummary, Avatar, Box, Stack, Typography } from "@mui/material";
+import { Accordion, AccordionDetails, AccordionSummary, Box, Stack, Typography } from "@mui/material";
 import type { ChatMessage } from "../../store/chatStore";
 import { useInViewOnce } from "../../hooks/useInViewOnce";
 import { S } from "../common/S";
@@ -17,9 +17,12 @@ export function ChatBubble({ message }: { message: ChatMessage }) {
 
   return (
     <Stack ref={bubbleRef} direction="row" sx={{ gap: 1, mb: 1.5, flexDirection: isUser ? "row-reverse" : "row" }}>
-      <Avatar sx={{ width: 28, height: 28, fontSize: "0.9rem", bgcolor: isUser ? "primary.main" : "secondary.main" }}>
-        {isUser ? "🙂" : "⚖️"}
-      </Avatar>
+      <Typography
+        variant="caption"
+        sx={{ pt: 0.75, color: isUser ? "primary.main" : "secondary.main", fontWeight: 700, lineHeight: 1 }}
+      >
+        {isUser ? "Q" : "A"}
+      </Typography>
       <Box
         sx={{
           maxWidth: "82%",

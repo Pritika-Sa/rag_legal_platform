@@ -6,7 +6,6 @@ def init_db():
     db = get_db()
 
     db.users.create_index("email", unique=True)
-    db.users.create_index("reset_token_hash")
     # Looked up on every authenticated request now (api/deps.py::get_current_user
     # checks the account still exists, so a deleted account's JWT stops
     # working immediately instead of staying valid until it expires).
@@ -42,6 +41,11 @@ def init_db():
     # Stage-1 language detection / Tamil->English preprocessing record, one
     # per document (upserted by doc_id, no auto-increment id needed).
     db.translations.create_index("doc_id", unique=True)
+
+    # OTP-based password reset requests. No auto-increment id (uses Mongo's
+    # default _id) — nothing references these docs by integer id.
+    db.password_reset_otps.create_index("email")
+    db.password_reset_otps.create_index("reset_session_token_hash")
 
     for collection_name in (
         "users", "documents", "clauses", "contradictions", "clause_versions", "audit_logs",

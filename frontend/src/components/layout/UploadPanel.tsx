@@ -88,7 +88,6 @@ export function UploadPanel() {
         📤 <S text="Upload a document" />
       </Button>
       <Typography sx={{ fontSize: "0.7rem", color: "text.secondary", mt: 0.65, lineHeight: 1.45 }}>
-        <S text="PDF, Word, or text contracts. Images are OCR'd automatically before analysis." />
       </Typography>
 
       {clientError && (

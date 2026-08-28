@@ -1,17 +1,19 @@
-import { Alert, Box, Button, IconButton, InputAdornment, Stack, Tab, Tabs, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, IconButton, InputAdornment, Link, Stack, Tab, Tabs, TextField } from "@mui/material";
 import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { extractErrorMessage } from "../api/authApi";
 import { AuthLayout } from "../layouts/AuthLayout";
-import { useForgotPasswordMutation, useLoginMutation, useSignupMutation } from "../hooks/useAuth";
+import { useLoginMutation, useSignupMutation } from "../hooks/useAuth";
 
-type TabKey = "login" | "signup" | "forgot";
+type TabKey = "login" | "signup";
 
-// Mirrors app.py's render_auth_gate st.tabs(["Log In", "Sign Up", "Forgot Password"]) —
-// one page, three tabs, not three routes, so tab-switching behaves exactly
-// like the Streamlit version (no navigation, no lost input in the other tabs).
+// Mirrors app.py's render_auth_gate st.tabs(["Log In", "Sign Up"]) — one
+// page, two tabs, not two routes, so tab-switching behaves exactly like the
+// Streamlit version (no navigation, no lost input in the other tab). Forgot
+// Password is a separate multi-step route (/forgot-password), not a tab,
+// since it's a wizard rather than a single form.
 export function AuthPage() {
   const [tab, setTab] = useState<TabKey>("login");
 
@@ -20,11 +22,9 @@ export function AuthPage() {
       <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="fullWidth" sx={{ mb: 2 }}>
         <Tab label="Log In" value="login" />
         <Tab label="Sign Up" value="signup" />
-        <Tab label="Forgot Password" value="forgot" />
       </Tabs>
       {tab === "login" && <LoginForm />}
       {tab === "signup" && <SignupForm />}
-      {tab === "forgot" && <ForgotPasswordForm />}
     </AuthLayout>
   );
 }
@@ -77,6 +77,9 @@ function LoginForm() {
         <Button type="submit" variant="contained" fullWidth loading={loginMutation.isPending}>
           Log In
         </Button>
+        <Link component="button" type="button" variant="body2" onClick={() => navigate("/forgot-password")} sx={{ alignSelf: "center" }}>
+          Forgot password?
+        </Link>
       </Stack>
     </Box>
   );
@@ -134,34 +137,6 @@ function SignupForm() {
         )}
         <Button type="submit" variant="contained" fullWidth loading={signupMutation.isPending}>
           Create Account
-        </Button>
-      </Stack>
-    </Box>
-  );
-}
-
-function ForgotPasswordForm() {
-  const [email, setEmail] = useState("");
-  const forgotMutation = useForgotPasswordMutation();
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    forgotMutation.mutate(email);
-  };
-
-  if (forgotMutation.isSuccess) {
-    return <Alert severity="success">{forgotMutation.data.message}</Alert>;
-  }
-
-  return (
-    <Box component="form" onSubmit={handleSubmit}>
-      <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
-        Enter your account email and we&apos;ll send you a reset link.
-      </Typography>
-      <Stack spacing={2}>
-        <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required fullWidth />
-        <Button type="submit" variant="contained" fullWidth loading={forgotMutation.isPending}>
-          Send Reset Link
         </Button>
       </Stack>
     </Box>

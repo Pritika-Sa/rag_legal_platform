@@ -29,9 +29,18 @@ export async function forgotPassword(email: string): Promise<MessageResponse> {
   return data;
 }
 
-export async function resetPassword(token: string, newPassword: string): Promise<MessageResponse> {
+export interface VerifyOtpResponse {
+  resetSessionToken: string;
+}
+
+export async function verifyOtp(email: string, otp: string): Promise<VerifyOtpResponse> {
+  const { data } = await apiClient.post<VerifyOtpResponse>("/api/auth/verify-otp", { email, otp });
+  return data;
+}
+
+export async function resetPassword(resetSessionToken: string, newPassword: string): Promise<MessageResponse> {
   const { data } = await apiClient.post<MessageResponse>("/api/auth/reset-password", {
-    token,
+    resetSessionToken,
     newPassword,
   });
   return data;

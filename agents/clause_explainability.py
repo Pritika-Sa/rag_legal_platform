@@ -21,7 +21,13 @@ import re
 from typing import Any, Dict, List
 
 from agents.clause_identifier_agent import MIN_CONFIDENCE
-from agents.rule_engine import CLAUSE_RULES, detect_clause_type, matched_keywords
+from agents.rule_engine import (
+    CLAUSE_RULES,
+    detect_clause_type,
+    matched_keywords,
+    _restrictive_covenants_signal,
+    _arbitration_has_distinctive_signal,
+)
 
 __all__ = ["explain_clause_detection", "detect_clause_types_multilabel"]
 
@@ -45,6 +51,16 @@ def _score_category(text_lower: str, first_line_lower: str, clause_type: str, ru
     detect_clause_type about what counts as a match."""
     matched_kws = matched_keywords(clause_type, text_lower)
     regex_match = re.search(rules["regex"], text_lower)
+    # Mirrors detect_clause_type's Covenants/Restrictive Covenants and
+    # Arbitration/Dispute Resolution overlap fixes exactly (see
+    # rule_engine._restrictive_covenants_signal /
+    # _arbitration_has_distinctive_signal) so this module never disagrees
+    # with detect_clause_type about what counts as a match.
+    if clause_type == "Covenants" and regex_match and not matched_kws and _restrictive_covenants_signal(text_lower):
+        regex_match = None
+    if clause_type == "Arbitration" and (regex_match or matched_kws) and not _arbitration_has_distinctive_signal(text_lower):
+        regex_match = None
+        matched_kws = []
     heading_bonus = 0.15 if clause_type.lower() in first_line_lower else 0.0
     score = min(1.0, round(0.25 * bool(regex_match) + 0.10 * min(len(matched_kws), 5) + heading_bonus, 2))
 

@@ -155,22 +155,18 @@ def get_file_hash(file_path):
 
 def parse_document_node(state: AgentState) -> Dict[str, Any]:
     """Stage 1 (no LLM): parse the file, enforce the 800-1000 char chunk
-    bound on every section, mask PII (see services/pii_masking_service.py -
-    the single integration point for PII masking, run before translation so
-    Tamil PII is caught in its source language rather than after a
-    translation round-trip), detect the document's language and translate
-    it to English if it's Tamil (see services/document_translation_service.py
-    - the single integration point for multilingual ingestion, so every
-    later node keeps operating purely on English, PII-masked text exactly
-    as before), and persist raw per-page text (PDF only).
+    bound on every section, run PII detection for audit purposes only (see
+    services/pii_masking_service.py), detect the document's language and
+    translate it to English if it's Tamil (see
+    services/document_translation_service.py - the single integration point
+    for multilingual ingestion), and persist raw per-page text (PDF only).
 
-    Pipeline order is load-bearing: text extraction -> PII masking ->
-    (if Tamil) translation -> everything else. Masking first means every
-    downstream consumer of raw_sections/pages (translation's own persisted
-    "original_text" audit copy, clause identification, risk scoring,
-    authenticity, embeddings/RAG) inherits the masking guarantee with zero
-    changes of its own - none of them can see raw PII because none of them
-    ever sees the pre-masking text."""
+    PII handling is non-destructive: mask_document_pii() still runs so
+    entity counts can be audit-logged, but its masked raw_sections/pages are
+    deliberately discarded rather than fed forward. Every downstream stage
+    (translation, clause identification, structured fields, risk scoring,
+    authenticity, embeddings/RAG, persistence, API, UI) operates on the
+    original, unmasked extracted text."""
     file_path = state["file_path"]
     doc_name = os.path.basename(file_path)
     try:
@@ -185,16 +181,30 @@ def parse_document_node(state: AgentState) -> Dict[str, Any]:
 
         pages = parse_document_pages(file_path)
 
+        # Audit-only: mask_document_pii() detects and counts PII entities for
+        # logging, but its masked raw_sections/pages are intentionally not
+        # used — the original, unmasked text is what feeds the rest of the
+        # pipeline (translation, clause extraction, structured fields, risk/
+        # authenticity/RAG, persistence, API, UI). See PII handling change,
+        # 2026-08-23.
         masking_outcome = mask_document_pii(raw_sections, pages)
-        raw_sections, pages = masking_outcome.raw_sections, masking_outcome.pages
         if masking_outcome.enabled:
             crud.add_audit_log(
-                "pii_masking",
-                f"Doc {doc_id}: masked {masking_outcome.total_masked} PII entities "
-                f"({masking_outcome.entity_counts}) [language={masking_outcome.language_used}]",
+                "pii_detected",
+                f"Doc {doc_id}: detected {masking_outcome.total_masked} PII entities "
+                f"({masking_outcome.entity_counts}) [language={masking_outcome.language_used}] "
+                f"— audit only, original text used throughout the pipeline",
             )
 
         outcome = detect_and_translate(raw_sections, pages)
+        original_text_length = sum(len(s.get("text_content", "")) for s in raw_sections)
+        translated_text_length = sum(len(s.get("text_content", "")) for s in outcome.raw_sections)
+        logger.info(
+            "Document language/translation: doc_id=%s language=%s translated=%s "
+            "status=%s original_text_length=%d translated_text_length=%d",
+            doc_id, outcome.original_language, outcome.was_translated,
+            outcome.translation_status, original_text_length, translated_text_length,
+        )
 
         if outcome.pages:
             crud.add_pages_bulk(doc_id, outcome.pages)
@@ -301,6 +311,10 @@ def clause_processing_node(state: AgentState) -> Dict[str, Any]:
 
     try:
         identified_objects = identify_clauses(full_text, page_mapping)
+        logger.info(
+            "Clauses extracted: doc_id=%s text_length=%d clauses=%d",
+            state.get("doc_id"), len(full_text), len(identified_objects),
+        )
         identified = [
             {
                 # Display title: the document's own heading when present,

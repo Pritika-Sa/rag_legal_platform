@@ -95,9 +95,15 @@ export function useForgotPasswordMutation() {
   });
 }
 
+export function useVerifyOtpMutation() {
+  return useMutation({
+    mutationFn: ({ email, otp }: { email: string; otp: string }) => authApi.verifyOtp(email, otp),
+  });
+}
+
 export function useResetPasswordMutation() {
   return useMutation({
-    mutationFn: ({ token, newPassword }: { token: string; newPassword: string }) =>
-      authApi.resetPassword(token, newPassword),
+    mutationFn: ({ resetSessionToken, newPassword }: { resetSessionToken: string; newPassword: string }) =>
+      authApi.resetPassword(resetSessionToken, newPassword),
   });
 }

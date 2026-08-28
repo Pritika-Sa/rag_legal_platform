@@ -5,7 +5,7 @@ import { ClauseAnalysisPage } from "../pages/ClauseAnalysisPage";
 import { ComparisonPage } from "../pages/ComparisonPage";
 import { ContradictionPage } from "../pages/ContradictionPage";
 import { DashboardPage } from "../pages/DashboardPage";
-import { ResetPasswordPage } from "../pages/ResetPasswordPage";
+import { ForgotPasswordPage } from "../pages/ForgotPasswordPage";
 import { RiskAnalysisPage } from "../pages/RiskAnalysisPage";
 import { ProtectedRoute } from "./ProtectedRoute";
 
@@ -13,7 +13,7 @@ export function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<AuthPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
       <Route
         element={

@@ -12,6 +12,8 @@ from api.schemas.auth import (
     ResetPasswordRequest,
     SignupRequest,
     UserResponse,
+    VerifyOtpRequest,
+    VerifyOtpResponse,
 )
 from api.security import create_access_token
 from database import auth, crud
@@ -64,22 +66,40 @@ def logout(response: Response):
 
 @router.post("/forgot-password", response_model=MessageResponse)
 def forgot_password(body: ForgotPasswordRequest):
-    token = auth.request_password_reset(body.email)
-    if token:
-        auth.send_reset_email(body.email.strip().lower(), token)
-    # Same message whether or not the email is registered — mirrors app.py's
-    # anti-enumeration behavior exactly.
-    return {"message": "If an account exists for that email, a reset link has been sent."}
+    result = auth.request_password_reset_otp(body.email)
+    if result:
+        _user_id, _name, otp = result
+        auth.send_otp_email(body.email.strip().lower(), otp)
+    # Same message whether or not the email is registered (or currently
+    # rate-limited) — mirrors the previous link-based flow's anti-enumeration
+    # behavior exactly.
+    return {"message": "If an account exists for that email, a one-time code has been sent to it."}
+
+
+_OTP_ERROR_DETAIL = {
+    "invalid": "Invalid OTP.",
+    "expired": "OTP expired. Please request a new OTP.",
+    "too_many_attempts": "Too many failed attempts. Please request a new OTP.",
+}
+
+
+@router.post("/verify-otp", response_model=VerifyOtpResponse)
+def verify_otp(body: VerifyOtpRequest):
+    result = auth.verify_password_reset_otp(body.email, body.otp)
+    if result["status"] != "success":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_OTP_ERROR_DETAIL.get(result["status"], "Invalid OTP."),
+        )
+    return {"resetSessionToken": result["reset_session_token"]}
 
 
 @router.post("/reset-password", response_model=MessageResponse)
 def reset_password(body: ResetPasswordRequest):
-    if not auth.reset_password(body.token, body.new_password):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This reset link is invalid or has expired. Request a new one from the Forgot Password tab.",
-        )
-    return {"message": "Password reset. You can now log in."}
+    ok, error = auth.reset_password_with_session_token(body.reset_session_token, body.new_password)
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
+    return {"message": "Password reset successfully. You can now log in."}
 
 
 @router.get("/me", response_model=UserResponse)

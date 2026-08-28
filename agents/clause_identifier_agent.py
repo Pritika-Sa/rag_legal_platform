@@ -237,8 +237,16 @@ def identify_clauses(full_text: str, page_mapping: Optional[List[Dict[str, Any]]
     more chance via _looks_like_structured_field -- a keyword-free,
     structural test for schedule/table/form content (see its docstring).
     This never overrides a real category match; it only recovers blocks
-    that would otherwise be silently discarded as "General" with zero
-    corroborating evidence either way.
+    that would otherwise be classified "General" with zero corroborating
+    evidence either way.
+
+    A block that clears neither check (no confident category match, no
+    structured-field signal) is still returned -- as clause_type="General",
+    a normal clause classification in its own right, separate from
+    STRUCTURED_FIELD_TYPE. Every returned clause, "General" included, goes
+    through the same title generation, deduplication, and downstream
+    persistence/scoring as any other clause type; only its category
+    reflects that no CLAUSE_RULES type matched confidently.
     """
     identified_clauses = []
     candidate_blocks = _segment_into_clause_candidates(full_text)
@@ -269,7 +277,16 @@ def identify_clauses(full_text: str, page_mapping: Optional[List[Dict[str, Any]]
                 # else in this module.
                 clause_type, confidence = STRUCTURED_FIELD_TYPE, MIN_CONFIDENCE
             else:
-                continue
+                # Retained, not discarded: a block that doesn't confidently
+                # match any CLAUSE_RULES category and doesn't structurally
+                # read as a form/table field is still a real, meaningful
+                # clause -- it's just unclassified. "General" is a normal
+                # clause classification (never overwritten to
+                # STRUCTURED_FIELD_TYPE), so it is persisted, scored, and
+                # displayed exactly like any other clause type; only its
+                # category is honestly "unmatched" rather than a guessed
+                # category the confidence gate didn't actually clear.
+                clause_type = "General"
 
         start_pos = full_text.find(block)
         if start_pos == -1:

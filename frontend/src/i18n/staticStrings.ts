@@ -45,7 +45,7 @@ export const STATIC_STRINGS_TA: Record<string, string> = {
 
   // Upload panel
   "Upload a document": "ஆவணத்தை பதிவேற்று",
-  "PDF, Word, or text contracts. Images are OCR'd automatically before analysis.":
+  "PDF, Word, or text contracts.":
     "PDF, Word, அல்லது உரை ஒப்பந்தங்கள். படங்கள் பகுப்பாய்வுக்கு முன் தானாக OCR செய்யப்படும்.",
   "This document has already been analyzed.": "இந்த ஆவணம் ஏற்கனவே பகுப்பாய்வு செய்யப்பட்டுள்ளது.",
   "Process Document": "ஆவணத்தை செயலாக்கு",

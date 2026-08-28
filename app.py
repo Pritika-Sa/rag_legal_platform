@@ -759,26 +759,6 @@ def render_auth_gate():
 
     _, center, _ = st.columns([1, 1.3, 1])
     with center:
-        reset_token = st.query_params.get("reset_token")
-        if reset_token:
-            st.subheader("🔑 Set a New Password")
-            with st.form("reset_password_form"):
-                new_password = st.text_input("New password", type="password")
-                confirm_password = st.text_input("Confirm new password", type="password")
-                submitted = st.form_submit_button("Reset Password", use_container_width=True)
-            if submitted:
-                if new_password != confirm_password:
-                    st.error("Passwords do not match.")
-                elif auth.reset_password(reset_token, new_password):
-                    st.success("Password reset. You can now log in below.")
-                    st.query_params.clear()
-                else:
-                    st.error("This reset link is invalid or has expired. Request a new one from the Forgot Password tab.")
-                    if st.button("Back to login"):
-                        st.query_params.clear()
-                        st.rerun()
-            st.stop()
-
         tab_login, tab_signup, tab_forgot = st.tabs(["Log In", "Sign Up", "Forgot Password"])
 
         with tab_login:
@@ -813,17 +793,76 @@ def render_auth_gate():
                         st.error(str(e))
 
         with tab_forgot:
-            st.caption("Enter your account email and we'll send you a reset link.")
-            with st.form("forgot_password_form"):
-                email = st.text_input("Email", key="forgot_email")
-                submitted = st.form_submit_button("Send Reset Link", use_container_width=True)
-            if submitted:
-                token = auth.request_password_reset(email)
-                if token:
-                    auth.send_reset_email(email.strip().lower(), token)
-                # Same message whether or not the email is registered, so this
-                # can't be used to enumerate valid accounts.
-                st.success("If an account exists for that email, a reset link has been sent.")
+            if "forgot_step" not in st.session_state:
+                st.session_state.forgot_step = "email"
+
+            if st.session_state.forgot_step == "email":
+                st.caption("Enter your account email and we'll send you a one-time code.")
+                with st.form("forgot_password_form"):
+                    email = st.text_input("Email", key="forgot_email_input")
+                    submitted = st.form_submit_button("Send OTP", use_container_width=True)
+                if submitted:
+                    result = auth.request_password_reset_otp(email)
+                    if result:
+                        _user_id, _name, otp = result
+                        auth.send_otp_email(email.strip().lower(), otp)
+                    # Same message whether or not the email is registered (or
+                    # currently rate-limited), so this can't be used to
+                    # enumerate valid accounts.
+                    st.session_state.forgot_email = email.strip().lower()
+                    st.session_state.forgot_step = "otp"
+                    st.rerun()
+
+            elif st.session_state.forgot_step == "otp":
+                st.caption("Enter the 6-digit code we sent to your email. It expires in a few minutes.")
+                with st.form("verify_otp_form"):
+                    otp = st.text_input("6-digit OTP", key="forgot_otp_input", max_chars=6)
+                    submitted = st.form_submit_button("Verify OTP", use_container_width=True)
+                if submitted:
+                    result = auth.verify_password_reset_otp(st.session_state.forgot_email, otp)
+                    if result["status"] == "success":
+                        st.session_state.reset_session_token = result["reset_session_token"]
+                        st.session_state.forgot_step = "password"
+                        st.rerun()
+                    else:
+                        messages = {
+                            "invalid": "Invalid OTP.",
+                            "expired": "OTP expired. Please request a new OTP.",
+                            "too_many_attempts": "Too many failed attempts. Please request a new OTP.",
+                        }
+                        st.error(messages.get(result["status"], "Invalid OTP."))
+                if st.button("Resend OTP"):
+                    result = auth.request_password_reset_otp(st.session_state.forgot_email)
+                    if result:
+                        _user_id, _name, otp = result
+                        auth.send_otp_email(st.session_state.forgot_email, otp)
+                    st.success("If an account exists for that email, a new one-time code has been sent to it.")
+
+            elif st.session_state.forgot_step == "password":
+                with st.form("reset_password_form"):
+                    new_password = st.text_input("New password", type="password", help="At least 8 characters.")
+                    confirm_password = st.text_input("Confirm new password", type="password")
+                    submitted = st.form_submit_button("Reset Password", use_container_width=True)
+                if submitted:
+                    if new_password != confirm_password:
+                        st.error("Passwords do not match.")
+                    else:
+                        ok, error = auth.reset_password_with_session_token(
+                            st.session_state.reset_session_token, new_password
+                        )
+                        if ok:
+                            st.session_state.forgot_step = "done"
+                            st.rerun()
+                        else:
+                            st.error(error or "Could not reset password. Please start over.")
+
+            elif st.session_state.forgot_step == "done":
+                st.success("Password reset successfully. You can now log in.")
+                if st.button("Back to login"):
+                    st.session_state.forgot_step = "email"
+                    st.session_state.pop("forgot_email", None)
+                    st.session_state.pop("reset_session_token", None)
+                    st.rerun()
 
     st.stop()
 
@@ -910,7 +949,7 @@ with st.sidebar:
     uploaded_file = st.file_uploader(
         "Upload a document",
         type=["pdf", "docx", "txt", "png", "jpg", "jpeg"],
-        help="PDF, Word, or text contracts. Images are OCR'd automatically before analysis.",
+        help="PDF, Word, or text contracts.",
     )
 
     if uploaded_file is not None:

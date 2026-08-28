@@ -11,8 +11,13 @@ from docx import Document
 from pydantic import BaseModel, Field
 from langchain_core.tools import BaseTool
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+import logging
+
+logger = logging.getLogger(__name__)
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
+PDF_OCR_MIN_CHARS = 100
+_PDF_OCR_CACHE: Dict[str, List[str]] = {}
 
 if os.getenv("TESSERACT_CMD"):
     pytesseract.pytesseract.tesseract_cmd = os.getenv("TESSERACT_CMD")
@@ -36,6 +41,47 @@ class DocumentParserInput(BaseModel):
     file_path: str = Field(description="The absolute path to the PDF or DOCX file to be parsed")
     document_id: Optional[str] = Field(None, description="Optional unique identifier for the document. If not provided, an MD5 hash of the file will be generated.")
     version: Optional[int] = Field(1, description="Document version number")
+
+def _clean_ocr_text(text: str) -> str:
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in (text or "").replace("\r", "").split("\n")]
+    return "\n".join(line for line in lines if line)
+
+def _ocr_languages() -> str:
+    requested = os.getenv("OCR_LANG")
+    if requested:
+        return requested
+    try:
+        installed = set(pytesseract.get_languages(config=""))
+    except Exception:
+        installed = set()
+    languages = [lang for lang in ("eng", "tam") if lang in installed]
+    if "tam" not in installed:
+        logger.warning("Tamil OCR language data is not installed; using English OCR only.")
+    return "+".join(languages) or "eng"
+
+def _ocr_pdf_pages(file_path: str) -> List[str]:
+    """Rasterize and OCR PDF pages, returning one cleaned string per page."""
+    cache_key = f"{os.path.abspath(file_path)}:{os.path.getmtime(file_path)}"
+    if cache_key in _PDF_OCR_CACHE:
+        return _PDF_OCR_CACHE[cache_key]
+
+    language = _ocr_languages()
+    try:
+        with pdfplumber.open(file_path) as pdf:
+            pages = []
+            for page in pdf.pages:
+                image = page.to_image(resolution=200).original
+                pages.append(_clean_ocr_text(pytesseract.image_to_string(image, lang=language)))
+    except pytesseract.TesseractNotFoundError:
+        logger.warning("PDF OCR fallback skipped: Tesseract is not installed or not on PATH.")
+        return []
+    except Exception as exc:
+        logger.warning("PDF OCR fallback failed for %s: %s", file_path, exc)
+        return []
+
+    _PDF_OCR_CACHE[cache_key] = pages
+    logger.info("PDF OCR completed: file=%s language=%s text_length=%d", file_path, language, sum(map(len, pages)))
+    return pages
 
 # Reusable LangChain Tool Component
 class DocumentParsingTool(BaseTool):
@@ -375,6 +421,7 @@ def parse_document(file_path: str) -> List[Dict[str, Any]]:
     # Fallback to structured chunking if regex segmentation yields fewer than 3 segments
     try:
         sections = []
+        used_ocr = False
         if ext == ".docx":
             doc = Document(file_path)
             current_section = "Preamble"
@@ -405,6 +452,7 @@ def parse_document(file_path: str) -> List[Dict[str, Any]]:
             current_content = []
             current_page = 1
             with pdfplumber.open(file_path) as pdf:
+                extracted_page_text = []
                 for page_idx, page in enumerate(pdf.pages):
                     page_num = page_idx + 1
                     # Tables (policy schedules, coverage/premium breakdowns, etc.)
@@ -414,6 +462,7 @@ def parse_document(file_path: str) -> List[Dict[str, Any]]:
                     # flattened/garbled into ordinary prose lines or skipped.
                     table_sections, table_bboxes = _extract_page_tables(page, page_num)
                     text = _page_text_excluding_tables(page, table_bboxes)
+                    extracted_page_text.append(text or "")
                     if text:
                         for line in text.split("\n"):
                             line_str = line.strip()
@@ -432,6 +481,31 @@ def parse_document(file_path: str) -> List[Dict[str, Any]]:
                             else:
                                 current_content.append(line_str)
                     sections.extend(table_sections)
+                normal_text_length = sum(len(text) for text in extracted_page_text)
+                logger.info("PDF normal text extraction: file=%s text_length=%d", file_path, normal_text_length)
+                if normal_text_length < PDF_OCR_MIN_CHARS:
+                    logger.info(
+                        "PDF OCR fallback triggered: file=%s normal_text_length=%d threshold=%d",
+                        file_path, normal_text_length, PDF_OCR_MIN_CHARS,
+                    )
+                    ocr_pages = _ocr_pdf_pages(file_path)
+                    ocr_text_length = sum(map(len, ocr_pages))
+                    if ocr_pages and ocr_text_length >= normal_text_length:
+                        used_ocr = True
+                        current_content = []
+                        sections = [
+                            {
+                                "section_name": f"Page {page_num}",
+                                "text_content": text,
+                                "page_num": page_num,
+                            }
+                            for page_num, text in enumerate(ocr_pages, start=1)
+                            if text
+                        ]
+                        logger.info(
+                            "PDF OCR text selected: file=%s ocr_text_length=%d sections=%d",
+                            file_path, ocr_text_length, len(sections),
+                        )
             if current_content:
                 sections.append({
                     "section_name": current_section,
@@ -448,7 +522,7 @@ def parse_document(file_path: str) -> List[Dict[str, Any]]:
 
         # If regex didn't find clear sections (e.g. less than 2 sections parsed)
         # fallback to using RecursiveCharacterTextSplitter chunks as sections
-        if len(sections) <= 2:
+        if len(sections) <= 2 and not used_ocr:
             json_parsed = parse_document_to_json(file_path)
             sections = []
             for ch in json_parsed["chunks"]:
@@ -518,4 +592,17 @@ def parse_document_pages(file_path: str) -> List[Dict[str, Any]]:
                 "page_number": page_idx + 1,
                 "raw_text": page.extract_text() or "",
             })
+    normal_text_length = sum(len(page["raw_text"]) for page in pages)
+    if normal_text_length < PDF_OCR_MIN_CHARS:
+        ocr_pages = _ocr_pdf_pages(file_path)
+        ocr_text_length = sum(map(len, ocr_pages))
+        if ocr_pages and ocr_text_length >= normal_text_length:
+            pages = [
+                {"page_number": page_num, "raw_text": text}
+                for page_num, text in enumerate(ocr_pages, start=1)
+            ]
+            logger.info(
+                "PDF page text replaced with OCR: file=%s normal_text_length=%d ocr_text_length=%d",
+                file_path, normal_text_length, ocr_text_length,
+            )
     return pages

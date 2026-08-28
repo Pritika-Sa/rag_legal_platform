@@ -1,5 +1,5 @@
 import { Box, Button, IconButton, MenuItem, Stack, TextField, Typography } from "@mui/material";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useAskQuestionMutation } from "../../hooks/useChat";
 import { useDocumentsQuery } from "../../hooks/useDocuments";
@@ -33,6 +33,20 @@ export function ChatPanel() {
   const [inputValue, setInputValue] = useState("");
   const [comparisonScope, setComparisonScope] = useState<number | null>(null);
   const askPlaceholder = useStaticText("Ask a legal question…");
+
+  // The chat conversation is scoped to the active document: switching
+  // documents (activeDocId changing) must start a fresh conversation, but
+  // an ordinary re-render (component lives above the router in AppLayout
+  // and stays mounted across page navigation) must never touch it. Tracking
+  // the previously-seen doc id in a ref, rather than clearing unconditionally
+  // in the effect body, is what keeps a same-document re-render a no-op.
+  const previousDocIdRef = useRef(activeDocId);
+  useEffect(() => {
+    if (previousDocIdRef.current !== activeDocId) {
+      previousDocIdRef.current = activeDocId;
+      clearMessages();
+    }
+  }, [activeDocId, clearMessages]);
 
   if (!isOpen) return null;
 

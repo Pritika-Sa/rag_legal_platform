@@ -87,6 +87,7 @@ chroma_db/
 backups/
 debug_output/
 reports/
+evaluation/
 structure.txt
 
 # debug/ mixes tracked tooling scripts with generated snapshots/logs —
@@ -193,3 +194,6 @@ paper/
 
 docs/
 
+evaluation/results/
+evaluation/model-training/
+evaluation/**/__pycache__/

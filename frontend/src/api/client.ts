@@ -8,7 +8,7 @@ export const apiClient = axios.create({
   withCredentials: true,
 });
 
-const PUBLIC_PATHS = ["/login", "/reset-password"];
+const PUBLIC_PATHS = ["/login", "/forgot-password"];
 
 // Any 401 means the httpOnly session cookie is missing/expired (or the JWT's
 // 7-day lifetime ran out) — clear local auth state and send the user back to

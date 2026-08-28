@@ -16,8 +16,20 @@ class ForgotPasswordRequest(BaseModel):
     email: str
 
 
+class VerifyOtpRequest(BaseModel):
+    email: str
+    otp: str
+
+
+class VerifyOtpResponse(BaseModel):
+    reset_session_token: str = Field(alias="resetSessionToken")
+
+    class Config:
+        populate_by_name = True
+
+
 class ResetPasswordRequest(BaseModel):
-    token: str
+    reset_session_token: str = Field(alias="resetSessionToken")
     new_password: str = Field(alias="newPassword")
 
     class Config:

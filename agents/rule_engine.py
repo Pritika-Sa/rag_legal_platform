@@ -360,6 +360,72 @@ def _first_line(text: str) -> str:
     return ""
 
 
+# Overlap fix (see evaluation/research/rule_engine_overlap_investigation.md,
+# Issue 1): Covenants' regex has a bare `\bcovenant(s)?\b` branch with no
+# qualifier, so it also matches inside Restrictive Covenants' own vocabulary
+# (e.g. the phrase "restrictive covenant" itself, or a bare "covenant"
+# back-reference in a clause that's substantively a non-compete/
+# non-solicit/non-circumvent restriction). A plain regex exclusion can't fix
+# this correctly: Restrictive Covenants' trigger wording routinely appears
+# *before* the bare "covenant" word in real drafting ("...shall not engage
+# in any competing business... This restrictive covenant is a material
+# term..."), and a lookahead can only see forward from the match position,
+# not backward -- confirmed by direct testing during the investigation, not
+# assumed. Checking Restrictive Covenants' own signal against the whole text
+# (order-independent) and suppressing Covenants' bare-regex credit only when
+# it has *zero* keyword support of its own is a smaller, correct fix: it
+# never touches Covenants' qualified branches (affirmative/negative/
+# financial covenant, "covenant to", "borrower shall" all still count via
+# keyword_hits, which is checked below and left untouched), so genuine
+# financial-covenant clauses are unaffected either way.
+def _restrictive_covenants_signal(text_lower: str) -> bool:
+    """True when text_lower independently matches Restrictive Covenants' own
+    regex or keyword vocabulary. Used only to suppress Covenants' generic
+    bare-word regex credit (see detect_clause_type/clause_explainability's
+    Covenants special-case) -- never used to score Restrictive Covenants
+    itself, which still goes through the normal per-category loop."""
+    rc_rules = CLAUSE_RULES["Restrictive Covenants"]
+    return bool(re.search(rc_rules["regex"], text_lower)) or bool(matched_keywords("Restrictive Covenants", text_lower))
+
+
+# Overlap fix (see evaluation/research/rule_engine_overlap_investigation.md,
+# Issue 2): "dispute resolution" and "mediation" are listed as keywords/regex
+# branches under *both* Arbitration and Dispute Resolution, so a clause with
+# no actual arbitration mechanism (no arbitrator, AAA/JAMS/ICC/UNCITRAL,
+# "binding", or "arbitral tribunal") still scores Arbitration credit purely
+# off those two shared terms. A first attempt at fixing this by simply
+# removing the two shared terms from Arbitration's rules/clause_rules.json
+# entry was tested and reverted: it also suppressed genuine Arbitration
+# clauses that only use "binding arbitration" phrasing under a "Dispute
+# Resolution" heading (confirmed by testing against the pre-fix rules
+# snapshot -- that specific case flips from correctly winning Arbitration to
+# incorrectly losing to Dispute Resolution once the shared terms are
+# removed outright, because Dispute Resolution's own heading-name bonus plus
+# its "dispute resolution" self-match already total 0.50 on their own).
+# Gating the two shared terms' credit on Arbitration *also* having some
+# independent, non-shared signal (arbitrate/arbitration/arbitrator, AAA,
+# JAMS, ICC, UNCITRAL, "binding", "final and binding", "arbitral tribunal")
+# fixes the false positive without that regression: rules/clause_rules.json
+# itself is left unchanged (both terms remain listed there, since removing
+# them from the data was the approach that didn't work), and this function
+# decides only whether their contribution to the score counts.
+_ARBITRATION_DISTINCTIVE_RE = re.compile(
+    r"\barbitrat(e|ion|or)\b|\bfinal\s+and\s+binding\b|\barbitral\s+tribunal\b|\bicc\b|\buncitral\b"
+)
+_ARBITRATION_SHARED_KEYWORDS = {"dispute resolution", "mediation"}
+
+
+def _arbitration_has_distinctive_signal(text_lower: str) -> bool:
+    """True when text_lower matches Arbitration's own vocabulary through a
+    term NOT shared with Dispute Resolution -- i.e. anything other than
+    "dispute resolution"/"mediation" (arbitrate/arbitration/arbitrator, AAA,
+    JAMS, "binding", ICC, UNCITRAL, "final and binding", "arbitral
+    tribunal")."""
+    if _ARBITRATION_DISTINCTIVE_RE.search(text_lower):
+        return True
+    return any(kw not in _ARBITRATION_SHARED_KEYWORDS for kw in matched_keywords("Arbitration", text_lower))
+
+
 def detect_clause_type(text: str) -> Tuple[str, float]:
     """Scores `text` against every CLAUSE_RULES entry and returns the
     best-matching (clause_type, confidence in [0,1]). Confidence combines a
@@ -376,6 +442,11 @@ def detect_clause_type(text: str) -> Tuple[str, float]:
     for c_type, rules in CLAUSE_RULES.items():
         keyword_hits = len(matched_keywords(c_type, text_lower))
         regex_hit = bool(re.search(rules["regex"], text_lower))
+        if c_type == "Covenants" and regex_hit and keyword_hits == 0 and _restrictive_covenants_signal(text_lower):
+            regex_hit = False
+        if c_type == "Arbitration" and (regex_hit or keyword_hits > 0) and not _arbitration_has_distinctive_signal(text_lower):
+            regex_hit = False
+            keyword_hits = 0
         heading_bonus = 0.15 if c_type.lower() in first_line_lower else 0.0
         score = min(1.0, round(0.25 * regex_hit + 0.10 * min(keyword_hits, 5) + heading_bonus, 2))
         if score > best_score:
